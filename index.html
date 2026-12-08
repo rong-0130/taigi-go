@@ -1563,6 +1563,7 @@
               class="search-input"
               placeholder="輸入漢字、有調號臺羅 (pó-tsio̍h)、無調號拼音 (po-tsioh) 或教育部釋義..."
               autocomplete="off"
+              enterkeyhint="search"
             />
             <button type="button" id="clearSearchBtn" class="clear-search-btn" title="清除搜尋">✕</button>
           </div>
@@ -1591,7 +1592,7 @@
           <button type="button" class="btn btn-secondary" id="prevPageTop">← 上一頁</button>
           <span class="page-indicator" id="pageIndicatorTop">第 1 / 740 頁</span>
           <button type="button" class="btn btn-secondary" id="nextPageTop">下一頁 →</button>
-          <input type="number" id="jumpPageInput" class="page-jump-input" min="1" max="740" placeholder="頁碼" aria-label="輸入跳轉頁碼" />
+          <input type="number" id="jumpPageInput" class="page-jump-input" min="1" max="740" placeholder="頁碼" aria-label="輸入跳轉頁碼" inputmode="numeric" enterkeyhint="go" />
           <button type="button" class="btn btn-primary" id="jumpPageBtn">跳頁</button>
         </div>
       </div>
@@ -3210,10 +3211,32 @@ function stripToneMarks(tailoStr) {
         const searchInput = document.getElementById('searchInput');
         const clearSearchBtn = document.getElementById('clearSearchBtn');
 
-        searchInput.addEventListener('input', (e) => {
-          searchQuery = e.target.value;
+        // 以搜尋框目前的內容為準進行檢索；內容與上次檢索相同就不重複計算
+        // （部分手機輸入法在組字、選字時不一定會送出 input 事件，所以另外在
+        //   compositionend / change / blur / keyup 時補做一次同步，避免搜尋沒有執行）
+        const syncSearchFromInput = () => {
+          const value = searchInput.value;
+          if (value === searchQuery) return;
+          searchQuery = value;
           clearSearchBtn.classList.toggle('visible', searchQuery.length > 0);
           applyFilters();
+        };
+
+        searchInput.addEventListener('input', syncSearchFromInput);
+        ['compositionend', 'change', 'blur', 'keyup'].forEach((evt) => {
+          searchInput.addEventListener(evt, syncSearchFromInput);
+        });
+
+        // 手機鍵盤右下角的「搜尋」鍵（以及電腦的 Enter）：立即檢索並收起鍵盤
+        const isTouchDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform || ''));
+        searchInput.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          // 電腦版輸入法選字時的 Enter 是用來確認文字，不攔截；手機則一律視為「搜尋」
+          if (e.isComposing && !isTouchDevice) return;
+          e.preventDefault();
+          syncSearchFromInput();
+          searchInput.blur();
         });
 
         clearSearchBtn.addEventListener('click', () => {
@@ -3262,6 +3285,13 @@ function stripToneMarks(tailoStr) {
         document.getElementById('prevPageBottom').addEventListener('click', goPrev);
         document.getElementById('nextPageTop').addEventListener('click', goNext);
         document.getElementById('nextPageBottom').addEventListener('click', goNext);
+
+        document.getElementById('jumpPageInput').addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          document.getElementById('jumpPageBtn').click();
+          e.target.blur();
+        });
 
         document.getElementById('jumpPageBtn').addEventListener('click', () => {
           const val = parseInt(document.getElementById('jumpPageInput').value, 10);
