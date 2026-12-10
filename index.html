@@ -220,11 +220,14 @@
 
 
 
-    /* 手機版導覽列 */
-    .liquid-glass-indicator {
-      display: none;
-      pointer-events: none;
-    }
+    /* ==========================================================================
+       手機版導覽列：Liquid Glass（通透玻璃藥丸 + 可拖曳的折射透鏡）
+       · 電腦版不受影響（以下全部限定在 max-width: 768px）
+       · Chromium（Android Chrome / Samsung Internet / Edge）：透鏡以 SVG 位移濾鏡做真實折射與色散
+       · iPhone（WebKit）與其他瀏覽器：以模糊、高光、彩虹邊緣與文字放大模擬，視覺相近、效能更穩
+       ========================================================================== */
+    .liquid-glass-indicator { display: none; pointer-events: none; }
+    .lg-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 
     @media (max-width: 768px) {
       .nav-wrapper {
@@ -232,98 +235,214 @@
         top: 0.45rem;
         z-index: 80;
         margin-top: -1.05rem;
-        padding-inline: 0.2rem;
+        padding-inline: 0.55rem;   /* 預留空間，透鏡放大後才不會超出螢幕造成橫向捲動 */
       }
 
       .main-nav {
-        --liquid-index: 0;
         position: relative;
-        isolation: isolate;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 0;
-        padding: 0.34rem;
-        overflow: hidden;
-        border: 1px solid rgba(255, 255, 255, 0.58);
-        border-radius: 22px;
-        background: rgba(248, 252, 249, 0.68);
-        -webkit-backdrop-filter: blur(22px) saturate(180%);
-        backdrop-filter: blur(22px) saturate(180%);
+        padding: 0.3rem;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;               /* 玻璃底改由 ::before 負責（避免巢狀 backdrop-filter 讓透鏡看不到頁面） */
         box-shadow:
-          0 14px 34px rgba(15, 23, 42, 0.16),
-          inset 0 1px 0 rgba(255, 255, 255, 0.76),
-          inset 0 -1px 0 rgba(21, 128, 61, 0.08);
+          0 12px 30px rgba(15, 40, 28, 0.16),
+          0 2px 8px rgba(15, 40, 28, 0.08);
         touch-action: pan-y;
         user-select: none;
         -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
 
+      /* 玻璃本體：低模糊、高飽和，讓背後內容清楚透出 */
+      .main-nav::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.28) 100%);
+        -webkit-backdrop-filter: blur(9px) saturate(1.9) brightness(1.06);
+        backdrop-filter: blur(9px) saturate(1.9) brightness(1.06);
+        box-shadow:
+          inset 0 1px 1px rgba(255, 255, 255, 0.85),
+          inset 0 -10px 18px -12px rgba(255, 255, 255, 0.7);
+      }
+
+      /* 邊緣光：左上亮、右下亮、兩側淡，模擬玻璃邊緣的光線折射 */
+      .main-nav::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        border-radius: inherit;
+        padding: 1.2px;
+        pointer-events: none;
+        background: linear-gradient(135deg,
+          rgba(255, 255, 255, 0.95) 0%,
+          rgba(255, 255, 255, 0.26) 30%,
+          rgba(255, 255, 255, 0.12) 62%,
+          rgba(255, 255, 255, 0.78) 100%);
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        mask-composite: exclude;
+      }
+
+      /* ---- 透鏡（選取指示器）：外層只負責位移，三個圖層各司其職 ---- */
       .liquid-glass-indicator {
         display: block;
+        position: absolute;          /* 刻意不設 z-index / transform：不建立堆疊環境，讓三個圖層可以夾住文字 */
+        top: 0.3rem;
+        bottom: 0.3rem;
+        left: 0.3rem;
+        width: calc((100% - 0.6rem) / 4);
+        pointer-events: none;
+      }
+
+      .liquid-glass-indicator > i {
         position: absolute;
-        z-index: -1;
-        top: 0.34rem;
-        bottom: 0.34rem;
-        left: 0.34rem;
-        width: calc((100% - 0.68rem) / 4);
-        border-radius: 17px;
-        background:
-          linear-gradient(145deg, rgba(28, 155, 73, 0.86), rgba(11, 112, 55, 0.78));
-        -webkit-backdrop-filter: blur(24px) saturate(190%);
-        backdrop-filter: blur(24px) saturate(190%);
-        box-shadow:
-          0 7px 18px rgba(12, 118, 55, 0.32),
-          inset 0 1px 0 rgba(255, 255, 255, 0.38),
-          inset 0 -1px 0 rgba(0, 54, 25, 0.22);
-        transform: translate3d(calc(var(--liquid-index) * 100%), 0, 0);
+        inset: 0;
+        display: block;
+        border-radius: 999px;
+        transform-origin: 50% 50%;
+        will-change: translate;      /* translate 由 JS 逐格更新；scale 由 CSS 過渡（兩者互不干擾） */
         transition:
-          transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
-          width 180ms ease,
-          filter 180ms ease;
-        will-change: transform;
+          scale 460ms cubic-bezier(0.2, 0.9, 0.25, 1.22),
+          opacity 200ms ease,
+          background-color 260ms ease,
+          box-shadow 260ms ease,
+          -webkit-backdrop-filter 260ms ease,
+          backdrop-filter 260ms ease;
       }
 
-      .main-nav.liquid-dragging .liquid-glass-indicator {
-        transition: none;
-        filter: brightness(1.05) saturate(1.08);
+      /* 靜止：霧面玻璃（像影片中停在「錢包」上的那顆灰白半透明圓） */
+      .lg-frost {
+        z-index: 0;                  /* 在文字下方：靜止時文字清楚地浮在霧面玻璃上 */
+        background-color: rgba(255, 255, 255, 0.34);
+        -webkit-backdrop-filter: blur(7px) saturate(1.7);
+        backdrop-filter: blur(7px) saturate(1.7);
+        box-shadow:
+          inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
+          inset 0 -2px 6px rgba(255, 255, 255, 0.5),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.4),
+          0 3px 12px rgba(21, 80, 50, 0.14);
       }
 
+      /* 按住 / 拖曳 / 切換中：透鏡升起、變大、變清透 */
+      .main-nav.liquid-pressed .lg-frost {
+        scale: 1.24 1.2;
+        background-color: rgba(255, 255, 255, 0.07);
+        -webkit-backdrop-filter: blur(0.6px) saturate(1.9) brightness(1.08);
+        backdrop-filter: blur(0.6px) saturate(1.9) brightness(1.08);
+        box-shadow:
+          inset 0 2px 3px rgba(255, 255, 255, 0.95),
+          inset 0 -3px 6px rgba(255, 255, 255, 0.5),
+          0 14px 28px rgba(10, 50, 30, 0.22);
+      }
+
+      /* 折射層：只有 Chromium 才啟用（由 JS 加上 html.lg-refract） */
+      .lg-lens { display: none; z-index: 2; }   /* 在文字上方：才能放大、折射文字與背後內容 */
+      html.lg-refract .lg-lens {
+        display: block;
+        opacity: 0;
+        -webkit-backdrop-filter: url(#lgRefract) saturate(1.7) brightness(1.07);
+        backdrop-filter: url(#lgRefract) saturate(1.7) brightness(1.07);
+      }
+      html.lg-refract .main-nav.liquid-pressed .lg-lens { opacity: 1; scale: 1.24 1.2; }
+      html.lg-refract .main-nav.liquid-pressed .lg-frost { opacity: 0; }
+
+      /* 邊緣：高光 + 彩虹色散（影片中透鏡邊緣的紅黃綠藍紫光暈） */
+      .lg-rim {
+        z-index: 2;
+        opacity: 0;
+        box-shadow:
+          inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+          inset 0 2px 3px rgba(255, 255, 255, 0.95),
+          inset 0 -4px 7px rgba(255, 255, 255, 0.6),
+          inset 5px 0 8px -4px rgba(255, 255, 255, 0.45),
+          inset -5px 0 8px -4px rgba(255, 255, 255, 0.45),
+          0 14px 28px rgba(10, 50, 30, 0.2);
+      }
+      .lg-rim::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        padding: 2.4px;
+        background: conic-gradient(from 210deg,
+          rgba(255, 64, 118, 0.85), rgba(255, 190, 40, 0.8), rgba(70, 225, 150, 0.8),
+          rgba(60, 170, 255, 0.85), rgba(170, 96, 255, 0.8), rgba(255, 64, 118, 0.85));
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        mask-composite: exclude;
+        opacity: 0.7;
+      }
+      .main-nav.liquid-pressed .lg-rim { opacity: 1; scale: 1.24 1.2; }
+
+      /* ---- 分頁按鈕：圖示在上、文字在下（與影片的底部導覽列相同） ---- */
       .nav-tab {
         position: relative;
         z-index: 1;
         min-width: 0;
-        min-height: 3.15rem;
-        padding: 0.58rem 0.22rem;
-        border-radius: 17px;
+        min-height: 3.4rem;
+        flex-direction: column;
+        gap: 0.14rem;
+        padding: 0.42rem 0.08rem 0.4rem;
+        border-radius: 999px;
         background: transparent !important;
         box-shadow: none !important;
-        font-size: clamp(0.68rem, 2.8vw, 0.82rem);
-        line-height: 1.18;
+        font-size: clamp(0.62rem, 2.9vw, 0.76rem);
+        font-weight: 800;
+        line-height: 1.12;
         text-align: center;
-        transition: color 180ms ease, transform 180ms ease, text-shadow 180ms ease;
+        color: var(--text-secondary);
+        word-break: keep-all;          /* 中文不在任意字元斷行，只在 <wbr> 處換行 */
+        overflow-wrap: normal;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+        transition: color 200ms ease;
         -webkit-tap-highlight-color: transparent;
       }
+      .nav-tab:hover { background: transparent !important; color: var(--text-secondary); }
+      .nav-tab.active,
+      .nav-tab.active:hover { color: var(--brand-primary-dark); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+      .nav-tab:active { transform: none; }
 
-      .nav-tab.active {
-        color: #fff;
-        text-shadow: 0 1px 4px rgba(0, 45, 20, 0.28);
-      }
+      .nav-ico { display: block; font-size: 1.25rem; line-height: 1; }
+      .nav-label { display: block; }
 
-      .nav-tab:active {
-        transform: scale(0.96);
+      /* 透鏡經過時，文字與圖示跟著放大（非 Chromium 的替代「放大鏡」效果；Chromium 由折射濾鏡真實放大） */
+      .nav-ico, .nav-label {
+        transform: scale(calc(1 + var(--lg-w, 0) * var(--lg-mag, 0)));
+        transition: transform 240ms cubic-bezier(0.2, 0.9, 0.25, 1.1);
       }
+      .main-nav.liquid-pressed { --lg-mag: 0.16; }
+      html.lg-refract .main-nav.liquid-pressed { --lg-mag: 0; }
     }
 
     @media (max-width: 390px) {
-      .nav-tab {
-        font-size: 0.66rem;
-        gap: 0.18rem;
-      }
+      .nav-tab { gap: 0.1rem; }
+      .nav-ico { font-size: 1.15rem; }
     }
 
+    /* 無障礙：偏好減少動態 / 減少透明度 / 瀏覽器不支援 backdrop-filter 時的退路 */
     @media (prefers-reduced-motion: reduce) {
-      .liquid-glass-indicator,
-      .nav-tab {
-        transition-duration: 1ms !important;
+      .liquid-glass-indicator > i,
+      .nav-tab,
+      .nav-ico,
+      .nav-label { transition-duration: 1ms !important; }
+    }
+    @media (max-width: 768px) and (prefers-reduced-transparency: reduce) {
+      .main-nav::before { background: rgba(255, 255, 255, 0.96); -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .lg-frost { background-color: rgba(21, 128, 61, 0.16); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      @media (max-width: 768px) {
+        .main-nav::before { background: rgba(255, 255, 255, 0.94); }
+        .lg-frost { background-color: rgba(21, 128, 61, 0.16); }
       }
     }
 
@@ -1529,19 +1648,35 @@
 
   <!-- 四大核心分頁導覽列 -->
   <div class="container nav-wrapper">
+    <!-- Liquid Glass 透鏡折射濾鏡（僅 Chromium 會用到；位移貼圖由 JS 產生） -->
+    <svg class="lg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="lgRefract" filterUnits="userSpaceOnUse" x="0" y="0" width="92" height="64" color-interpolation-filters="sRGB">
+          <feImage id="lgRefractMap" x="0" y="0" width="92" height="64" preserveAspectRatio="none" result="map" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="52" xChannelSelector="R" yChannelSelector="G" result="dr" />
+          <feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cr" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G" result="dg" />
+          <feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cg" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="40" xChannelSelector="R" yChannelSelector="G" result="db" />
+          <feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cb" />
+          <feBlend in="cr" in2="cg" mode="screen" result="rg" />
+          <feBlend in="rg" in2="cb" mode="screen" />
+        </filter>
+      </defs>
+    </svg>
     <nav class="main-nav" role="tablist" aria-label="主要學習功能">
-      <span class="liquid-glass-indicator" aria-hidden="true"></span>
+      <span class="liquid-glass-indicator" aria-hidden="true"><i class="lg-frost"></i><i class="lg-lens"></i><i class="lg-rim"></i></span>
       <button type="button" class="nav-tab active" data-tab="dict" role="tab" aria-selected="true">
-        📖 教育部台語辭典
+        <span class="nav-ico" aria-hidden="true">📖</span><span class="nav-label">教育部<wbr>台語辭典</span>
       </button>
       <button type="button" class="nav-tab" data-tab="quiz" role="tab" aria-selected="false">
-        🎯 台語互動
+        <span class="nav-ico" aria-hidden="true">🎯</span><span class="nav-label">台語<wbr>互動</span>
       </button>
       <button type="button" class="nav-tab" data-tab="shadowing" role="tab" aria-selected="false">
-        📜 每日台語
+        <span class="nav-ico" aria-hidden="true">📜</span><span class="nav-label">每日<wbr>台語</span>
       </button>
       <button type="button" class="nav-tab" data-tab="tones" role="tab" aria-selected="false">
-        🎼 臺羅八聲調音階
+        <span class="nav-ico" aria-hidden="true">🎼</span><span class="nav-label">臺羅<wbr>八聲調音階</span>
       </button>
     </nav>
   </div>
@@ -3079,33 +3214,178 @@ function stripToneMarks(tailoStr) {
          9. 事件綁定與鍵盤快捷鍵支援 (1~4 選項、Enter 繼續下一題)
          ------------------------------------------------------------------------ */
 
+      /* ------------------------------------------------------------------------
+         手機版 Liquid Glass 導覽列
+         · 透鏡位置由彈簧動畫驅動（點擊切換、手指拖曳放開後吸附到最近的分頁）
+         · 按住 / 拖曳 / 切換途中：透鏡升起變大（.liquid-pressed）
+         · Chromium：產生位移貼圖，讓 SVG 濾鏡做真實的放大折射與色散
+         · 其他瀏覽器（含 iPhone）：沿用 CSS 玻璃效果 + 文字跟著放大
+         ------------------------------------------------------------------------ */
+      function buildLensDisplacementMap() {
+        // 以「膠囊形」透鏡為模型：中央輕微放大、靠近邊緣折射逐漸加強。
+        // 紅色通道 = 水平位移、綠色通道 = 垂直位移；128 代表不位移（對應濾鏡 scale）。
+        const NOMINAL_W = 92, NOMINAL_H = 64, RES = 2;
+        const w = NOMINAL_W * RES, h = NOMINAL_H * RES;
+        const REF_SCALE = 48;          // 編碼基準，需與濾鏡 scale（52/46/40）同量級
+        const MAGNIFY = 1.22;          // 中央放大倍率
+        const RIM_PUSH = 10;           // 邊緣額外折射量（以標稱像素計）
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(w, h);
+        const a = NOMINAL_W / 2, b = NOMINAL_H / 2, core = a - b;
+        const clamp255 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        for (let py = 0; py < h; py++) {
+          for (let px = 0; px < w; px++) {
+            const x = (px + 0.5) / RES - a;
+            const y = (py + 0.5) / RES - b;
+            const qx = Math.max(Math.abs(x) - core, 0);
+            const qy = Math.abs(y);
+            const q = Math.hypot(qx, qy);
+            let ox = 0, oy = 0;
+            if (q <= b) {
+              const u = q / b;                                   // 0 = 中央，1 = 邊緣
+              const rim = Math.pow(Math.max(0, (u - 0.5) / 0.5), 2);
+              const nx = q > 1e-6 ? (x < 0 ? -qx : qx) / q : 0;  // 朝外法線
+              const ny = q > 1e-6 ? (y < 0 ? -qy : qy) / q : 0;
+              const mag = 1 - 1 / MAGNIFY;
+              ox = -x * mag - nx * RIM_PUSH * rim;               // 取樣位置往透鏡中心移動 = 放大
+              oy = -y * mag - ny * RIM_PUSH * rim;
+            }
+            const i = (py * w + px) * 4;
+            img.data[i]     = clamp255(128 + (ox / REF_SCALE) * 255);
+            img.data[i + 1] = clamp255(128 + (oy / REF_SCALE) * 255);
+            img.data[i + 2] = 128;
+            img.data[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return canvas.toDataURL('image/png');
+      }
+
+      function setupLensRefraction() {
+        // 只在確定支援「backdrop-filter 搭配 SVG 濾鏡」的 Chromium 啟用（Android Chrome、Samsung Internet、Edge…）
+        // iPhone 上所有瀏覽器都是 WebKit，不支援，會自動使用備援效果。
+        const ua = navigator.userAgent || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isChromium = !isIOS && /Chrome\/|Chromium\//.test(ua);
+        const lowEnd = Boolean(navigator.deviceMemory && navigator.deviceMemory < 2);   // 記憶體 ≤ 1GB 的極低階裝置才略過折射
+        const mapNode = document.getElementById('lgRefractMap');
+        let ready = false;
+        try {
+          if (isChromium && !lowEnd && mapNode && window.CSS && CSS.supports &&
+              CSS.supports('backdrop-filter', 'url(#lgRefract)')) {
+            const url = buildLensDisplacementMap();
+            mapNode.setAttribute('href', url);
+            mapNode.setAttributeNS('http://www.w3.org/1999/xlink', 'href', url);
+            ready = true;
+          }
+        } catch (error) {
+          ready = false;
+        }
+        document.documentElement.classList.toggle('lg-refract', ready);
+      }
+
       function initMobileLiquidNavigation() {
         const media = window.matchMedia('(max-width: 768px)');
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const nav = document.querySelector('.main-nav');
         const tabs = Array.from(nav?.querySelectorAll('.nav-tab') || []);
         const indicator = nav?.querySelector('.liquid-glass-indicator');
         if (!nav || !indicator || tabs.length === 0) return;
 
+        setupLensRefraction();
+
+        let slotWidth = 1;
+        let pos = 0;            // 透鏡目前位置（以分頁索引表示，可為小數）
+        let target = 0;
+        let velocity = 0;
+        let raf = 0;
+        let lastTime = 0;
+        let dragging = false;
+        let holdPress = false;  // 手指按住中
+        let pressTimer = 0;
+        let releaseTimer = 0;
         let pointerId = null;
         let startX = 0;
         let startY = 0;
         let startIndex = 0;
-        let dragPosition = 0;
-        let dragging = false;
         let suppressTrustedClick = false;
 
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
         const activeIndex = () => Math.max(0, tabs.findIndex((tab) => tab.classList.contains('active')));
-        const setIndicatorIndex = (index, animate = true) => {
-          const safeIndex = Math.max(0, Math.min(tabs.length - 1, Number(index) || 0));
-          nav.classList.toggle('liquid-dragging', !animate);
-          nav.style.setProperty('--liquid-index', String(safeIndex));
-          dragPosition = safeIndex;
-          if (!animate) requestAnimationFrame(() => nav.classList.add('liquid-dragging'));
+        const setPressed = (on) => nav.classList.toggle('liquid-pressed', on);
+        const lensFilter = document.getElementById('lgRefract');
+        const lensMapNode = document.getElementById('lgRefractMap');
+        const measure = () => {
+          slotWidth = indicator.offsetWidth || 1;
+          // 折射濾鏡以像素為單位，大小需與透鏡一致，位移貼圖才會正好鋪滿
+          const lensH = indicator.offsetHeight || 64;
+          if (lensFilter && lensMapNode && indicator.offsetWidth) {
+            [lensFilter, lensMapNode].forEach((node) => {
+              node.setAttribute('x', '0'); node.setAttribute('y', '0');
+              node.setAttribute('width', String(slotWidth)); node.setAttribute('height', String(lensH));
+            });
+          }
         };
+
+        const layers = Array.from(indicator.children);
+        const useIndividualTransform = !!(window.CSS && CSS.supports && CSS.supports('translate', '1px 0'));
+        const render = () => {
+          const x = `${(pos * slotWidth).toFixed(2)}px`;
+          layers.forEach((layer) => {
+            if (useIndividualTransform) layer.style.translate = `${x} 0`;
+            else layer.style.transform = `translate3d(${x}, 0, 0)`;
+          });
+          tabs.forEach((tab, i) => {
+            tab.style.setProperty('--lg-w', Math.max(0, 1 - Math.abs(pos - i)).toFixed(3));
+          });
+        };
+
+        const settle = () => {
+          clearTimeout(releaseTimer);
+          releaseTimer = setTimeout(() => {
+            if (!holdPress && !raf) setPressed(false);
+          }, 110);
+        };
+
+        const step = (now) => {
+          const dt = Math.min(0.032, (now - lastTime) / 1000 || 0.016);
+          lastTime = now;
+          if (!dragging) {
+            const stiffness = 380, damping = 29;               // 輕微回彈的彈簧
+            const accel = -stiffness * (pos - target) - damping * velocity;
+            velocity += accel * dt;
+            pos += velocity * dt;
+            if (Math.abs(pos - target) < 0.0015 && Math.abs(velocity) < 0.01) {
+              pos = target; velocity = 0; raf = 0;
+              render(); settle();
+              return;
+            }
+          }
+          render();
+          raf = requestAnimationFrame(step);
+        };
+        const kick = () => {
+          if (raf) return;
+          lastTime = performance.now();
+          raf = requestAnimationFrame(step);
+        };
+
         const syncToActive = () => {
           if (!media.matches) return;
-          nav.classList.remove('liquid-dragging');
-          setIndicatorIndex(activeIndex(), true);
+          measure();
+          target = activeIndex();
+          if (reduceMotion.matches) {
+            pos = target; velocity = 0; render(); setPressed(false);
+            return;
+          }
+          if (Math.abs(pos - target) > 0.02) {
+            setPressed(true);          // 切換途中透鏡升起，到站後落下
+            kick();
+          } else {
+            pos = target; velocity = 0; render(); settle();
+          }
         };
 
         tabs.forEach((tab) => tab.addEventListener('click', () => requestAnimationFrame(syncToActive)));
@@ -3117,15 +3397,21 @@ function stripToneMarks(tailoStr) {
           }
         }, true);
 
+        // 手機長按文字時不要跳出選單
+        nav.addEventListener('contextmenu', (event) => { if (media.matches) event.preventDefault(); });
+
         nav.addEventListener('pointerdown', (event) => {
           if (!media.matches || event.pointerType === 'mouse' || event.button !== 0) return;
           pointerId = event.pointerId;
           startX = event.clientX;
           startY = event.clientY;
           startIndex = activeIndex();
-          dragPosition = startIndex;
           dragging = false;
-          nav.setPointerCapture?.(pointerId);
+          holdPress = true;
+          clearTimeout(pressTimer);
+          // 稍微延遲才升起，避免只是想上下捲動頁面時透鏡閃一下
+          pressTimer = setTimeout(() => { if (holdPress) setPressed(true); }, 70);
+          try { nav.setPointerCapture?.(pointerId); } catch (error) {}
         });
 
         nav.addEventListener('pointermove', (event) => {
@@ -3135,39 +3421,55 @@ function stripToneMarks(tailoStr) {
           if (!dragging) {
             if (Math.abs(dx) < 7 || Math.abs(dx) <= Math.abs(dy)) return;
             dragging = true;
-            nav.classList.add('liquid-dragging');
+            measure();
+            pos = clamp(pos, 0, tabs.length - 1);
+            velocity = 0;
+            setPressed(true);
           }
           event.preventDefault();
-          const slotWidth = Math.max(1, (nav.clientWidth - 10.88) / tabs.length);
-          dragPosition = Math.max(0, Math.min(tabs.length - 1, startIndex + dx / slotWidth));
-          nav.style.setProperty('--liquid-index', String(dragPosition));
+          pos = clamp(startIndex + dx / slotWidth, 0, tabs.length - 1);
+          if (!raf) render();
+          kick();
         }, { passive: false });
 
         const finishDrag = (event, cancelled = false) => {
           if (pointerId !== event.pointerId) return;
           const wasDragging = dragging;
-          const targetIndex = cancelled ? startIndex : Math.round(dragPosition);
+          const targetIndex = cancelled ? startIndex : Math.round(pos);
           try { nav.releasePointerCapture?.(pointerId); } catch (error) {}
           pointerId = null;
           dragging = false;
-          nav.classList.remove('liquid-dragging');
+          holdPress = false;
+          clearTimeout(pressTimer);
           if (wasDragging) {
             suppressTrustedClick = true;
             setTimeout(() => { suppressTrustedClick = false; }, 350);
-            nav.style.setProperty('--liquid-index', String(targetIndex));
-            if (!tabs[targetIndex].classList.contains('active')) tabs[targetIndex].click();
+            if (!tabs[targetIndex].classList.contains('active')) tabs[targetIndex].click();   // 會觸發 syncToActive
             else syncToActive();
           } else {
-            syncToActive();
+            syncToActive();    // 單純點擊：等 click 事件切換分頁後再同步；沒切換就落下
+            settle();
           }
         };
 
         nav.addEventListener('pointerup', (event) => finishDrag(event, false));
         nav.addEventListener('pointercancel', (event) => finishDrag(event, true));
-        window.addEventListener('resize', syncToActive, { passive: true });
-        if (typeof media.addEventListener === 'function') media.addEventListener('change', syncToActive);
-        else media.addListener(syncToActive);
-        syncToActive();
+
+        const resync = () => {
+          if (!media.matches) return;
+          measure();
+          target = activeIndex();
+          pos = target; velocity = 0;
+          render();
+        };
+        window.addEventListener('resize', resync, { passive: true });
+        window.addEventListener('orientationchange', resync, { passive: true });
+        if (typeof media.addEventListener === 'function') media.addEventListener('change', resync);
+        else media.addListener(resync);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(resync).observe(nav);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(resync).catch(() => {});
+
+        resync();
       }
 
       function initEventListeners() {
