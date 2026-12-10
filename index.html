@@ -3214,33 +3214,178 @@ function stripToneMarks(tailoStr) {
          9. 事件綁定與鍵盤快捷鍵支援 (1~4 選項、Enter 繼續下一題)
          ------------------------------------------------------------------------ */
 
+      /* ------------------------------------------------------------------------
+         手機版 Liquid Glass 導覽列
+         · 透鏡位置由彈簧動畫驅動（點擊切換、手指拖曳放開後吸附到最近的分頁）
+         · 按住 / 拖曳 / 切換途中：透鏡升起變大（.liquid-pressed）
+         · Chromium：產生位移貼圖，讓 SVG 濾鏡做真實的放大折射與色散
+         · 其他瀏覽器（含 iPhone）：沿用 CSS 玻璃效果 + 文字跟著放大
+         ------------------------------------------------------------------------ */
+      function buildLensDisplacementMap() {
+        // 以「膠囊形」透鏡為模型：中央輕微放大、靠近邊緣折射逐漸加強。
+        // 紅色通道 = 水平位移、綠色通道 = 垂直位移；128 代表不位移（對應濾鏡 scale）。
+        const NOMINAL_W = 92, NOMINAL_H = 64, RES = 2;
+        const w = NOMINAL_W * RES, h = NOMINAL_H * RES;
+        const REF_SCALE = 48;          // 編碼基準，需與濾鏡 scale（52/46/40）同量級
+        const MAGNIFY = 1.22;          // 中央放大倍率
+        const RIM_PUSH = 10;           // 邊緣額外折射量（以標稱像素計）
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(w, h);
+        const a = NOMINAL_W / 2, b = NOMINAL_H / 2, core = a - b;
+        const clamp255 = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        for (let py = 0; py < h; py++) {
+          for (let px = 0; px < w; px++) {
+            const x = (px + 0.5) / RES - a;
+            const y = (py + 0.5) / RES - b;
+            const qx = Math.max(Math.abs(x) - core, 0);
+            const qy = Math.abs(y);
+            const q = Math.hypot(qx, qy);
+            let ox = 0, oy = 0;
+            if (q <= b) {
+              const u = q / b;                                   // 0 = 中央，1 = 邊緣
+              const rim = Math.pow(Math.max(0, (u - 0.5) / 0.5), 2);
+              const nx = q > 1e-6 ? (x < 0 ? -qx : qx) / q : 0;  // 朝外法線
+              const ny = q > 1e-6 ? (y < 0 ? -qy : qy) / q : 0;
+              const mag = 1 - 1 / MAGNIFY;
+              ox = -x * mag - nx * RIM_PUSH * rim;               // 取樣位置往透鏡中心移動 = 放大
+              oy = -y * mag - ny * RIM_PUSH * rim;
+            }
+            const i = (py * w + px) * 4;
+            img.data[i]     = clamp255(128 + (ox / REF_SCALE) * 255);
+            img.data[i + 1] = clamp255(128 + (oy / REF_SCALE) * 255);
+            img.data[i + 2] = 128;
+            img.data[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return canvas.toDataURL('image/png');
+      }
+
+      function setupLensRefraction() {
+        // 只在確定支援「backdrop-filter 搭配 SVG 濾鏡」的 Chromium 啟用（Android Chrome、Samsung Internet、Edge…）
+        // iPhone 上所有瀏覽器都是 WebKit，不支援，會自動使用備援效果。
+        const ua = navigator.userAgent || '';
+        const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isChromium = !isIOS && /Chrome\/|Chromium\//.test(ua);
+        const lowEnd = Boolean(navigator.deviceMemory && navigator.deviceMemory < 2);   // 記憶體 ≤ 1GB 的極低階裝置才略過折射
+        const mapNode = document.getElementById('lgRefractMap');
+        let ready = false;
+        try {
+          if (isChromium && !lowEnd && mapNode && window.CSS && CSS.supports &&
+              CSS.supports('backdrop-filter', 'url(#lgRefract)')) {
+            const url = buildLensDisplacementMap();
+            mapNode.setAttribute('href', url);
+            mapNode.setAttributeNS('http://www.w3.org/1999/xlink', 'href', url);
+            ready = true;
+          }
+        } catch (error) {
+          ready = false;
+        }
+        document.documentElement.classList.toggle('lg-refract', ready);
+      }
+
       function initMobileLiquidNavigation() {
         const media = window.matchMedia('(max-width: 768px)');
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const nav = document.querySelector('.main-nav');
         const tabs = Array.from(nav?.querySelectorAll('.nav-tab') || []);
         const indicator = nav?.querySelector('.liquid-glass-indicator');
         if (!nav || !indicator || tabs.length === 0) return;
 
+        setupLensRefraction();
+
+        let slotWidth = 1;
+        let pos = 0;            // 透鏡目前位置（以分頁索引表示，可為小數）
+        let target = 0;
+        let velocity = 0;
+        let raf = 0;
+        let lastTime = 0;
+        let dragging = false;
+        let holdPress = false;  // 手指按住中
+        let pressTimer = 0;
+        let releaseTimer = 0;
         let pointerId = null;
         let startX = 0;
         let startY = 0;
         let startIndex = 0;
-        let dragPosition = 0;
-        let dragging = false;
         let suppressTrustedClick = false;
 
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
         const activeIndex = () => Math.max(0, tabs.findIndex((tab) => tab.classList.contains('active')));
-        const setIndicatorIndex = (index, animate = true) => {
-          const safeIndex = Math.max(0, Math.min(tabs.length - 1, Number(index) || 0));
-          nav.classList.toggle('liquid-dragging', !animate);
-          nav.style.setProperty('--liquid-index', String(safeIndex));
-          dragPosition = safeIndex;
-          if (!animate) requestAnimationFrame(() => nav.classList.add('liquid-dragging'));
+        const setPressed = (on) => nav.classList.toggle('liquid-pressed', on);
+        const lensFilter = document.getElementById('lgRefract');
+        const lensMapNode = document.getElementById('lgRefractMap');
+        const measure = () => {
+          slotWidth = indicator.offsetWidth || 1;
+          // 折射濾鏡以像素為單位，大小需與透鏡一致，位移貼圖才會正好鋪滿
+          const lensH = indicator.offsetHeight || 64;
+          if (lensFilter && lensMapNode && indicator.offsetWidth) {
+            [lensFilter, lensMapNode].forEach((node) => {
+              node.setAttribute('x', '0'); node.setAttribute('y', '0');
+              node.setAttribute('width', String(slotWidth)); node.setAttribute('height', String(lensH));
+            });
+          }
         };
+
+        const layers = Array.from(indicator.children);
+        const useIndividualTransform = !!(window.CSS && CSS.supports && CSS.supports('translate', '1px 0'));
+        const render = () => {
+          const x = `${(pos * slotWidth).toFixed(2)}px`;
+          layers.forEach((layer) => {
+            if (useIndividualTransform) layer.style.translate = `${x} 0`;
+            else layer.style.transform = `translate3d(${x}, 0, 0)`;
+          });
+          tabs.forEach((tab, i) => {
+            tab.style.setProperty('--lg-w', Math.max(0, 1 - Math.abs(pos - i)).toFixed(3));
+          });
+        };
+
+        const settle = () => {
+          clearTimeout(releaseTimer);
+          releaseTimer = setTimeout(() => {
+            if (!holdPress && !raf) setPressed(false);
+          }, 110);
+        };
+
+        const step = (now) => {
+          const dt = Math.min(0.032, (now - lastTime) / 1000 || 0.016);
+          lastTime = now;
+          if (!dragging) {
+            const stiffness = 380, damping = 29;               // 輕微回彈的彈簧
+            const accel = -stiffness * (pos - target) - damping * velocity;
+            velocity += accel * dt;
+            pos += velocity * dt;
+            if (Math.abs(pos - target) < 0.0015 && Math.abs(velocity) < 0.01) {
+              pos = target; velocity = 0; raf = 0;
+              render(); settle();
+              return;
+            }
+          }
+          render();
+          raf = requestAnimationFrame(step);
+        };
+        const kick = () => {
+          if (raf) return;
+          lastTime = performance.now();
+          raf = requestAnimationFrame(step);
+        };
+
         const syncToActive = () => {
           if (!media.matches) return;
-          nav.classList.remove('liquid-dragging');
-          setIndicatorIndex(activeIndex(), true);
+          measure();
+          target = activeIndex();
+          if (reduceMotion.matches) {
+            pos = target; velocity = 0; render(); setPressed(false);
+            return;
+          }
+          if (Math.abs(pos - target) > 0.02) {
+            setPressed(true);          // 切換途中透鏡升起，到站後落下
+            kick();
+          } else {
+            pos = target; velocity = 0; render(); settle();
+          }
         };
 
         tabs.forEach((tab) => tab.addEventListener('click', () => requestAnimationFrame(syncToActive)));
@@ -3252,15 +3397,21 @@ function stripToneMarks(tailoStr) {
           }
         }, true);
 
+        // 手機長按文字時不要跳出選單
+        nav.addEventListener('contextmenu', (event) => { if (media.matches) event.preventDefault(); });
+
         nav.addEventListener('pointerdown', (event) => {
           if (!media.matches || event.pointerType === 'mouse' || event.button !== 0) return;
           pointerId = event.pointerId;
           startX = event.clientX;
           startY = event.clientY;
           startIndex = activeIndex();
-          dragPosition = startIndex;
           dragging = false;
-          nav.setPointerCapture?.(pointerId);
+          holdPress = true;
+          clearTimeout(pressTimer);
+          // 稍微延遲才升起，避免只是想上下捲動頁面時透鏡閃一下
+          pressTimer = setTimeout(() => { if (holdPress) setPressed(true); }, 70);
+          try { nav.setPointerCapture?.(pointerId); } catch (error) {}
         });
 
         nav.addEventListener('pointermove', (event) => {
@@ -3270,39 +3421,55 @@ function stripToneMarks(tailoStr) {
           if (!dragging) {
             if (Math.abs(dx) < 7 || Math.abs(dx) <= Math.abs(dy)) return;
             dragging = true;
-            nav.classList.add('liquid-dragging');
+            measure();
+            pos = clamp(pos, 0, tabs.length - 1);
+            velocity = 0;
+            setPressed(true);
           }
           event.preventDefault();
-          const slotWidth = Math.max(1, (nav.clientWidth - 10.88) / tabs.length);
-          dragPosition = Math.max(0, Math.min(tabs.length - 1, startIndex + dx / slotWidth));
-          nav.style.setProperty('--liquid-index', String(dragPosition));
+          pos = clamp(startIndex + dx / slotWidth, 0, tabs.length - 1);
+          if (!raf) render();
+          kick();
         }, { passive: false });
 
         const finishDrag = (event, cancelled = false) => {
           if (pointerId !== event.pointerId) return;
           const wasDragging = dragging;
-          const targetIndex = cancelled ? startIndex : Math.round(dragPosition);
+          const targetIndex = cancelled ? startIndex : Math.round(pos);
           try { nav.releasePointerCapture?.(pointerId); } catch (error) {}
           pointerId = null;
           dragging = false;
-          nav.classList.remove('liquid-dragging');
+          holdPress = false;
+          clearTimeout(pressTimer);
           if (wasDragging) {
             suppressTrustedClick = true;
             setTimeout(() => { suppressTrustedClick = false; }, 350);
-            nav.style.setProperty('--liquid-index', String(targetIndex));
-            if (!tabs[targetIndex].classList.contains('active')) tabs[targetIndex].click();
+            if (!tabs[targetIndex].classList.contains('active')) tabs[targetIndex].click();   // 會觸發 syncToActive
             else syncToActive();
           } else {
-            syncToActive();
+            syncToActive();    // 單純點擊：等 click 事件切換分頁後再同步；沒切換就落下
+            settle();
           }
         };
 
         nav.addEventListener('pointerup', (event) => finishDrag(event, false));
         nav.addEventListener('pointercancel', (event) => finishDrag(event, true));
-        window.addEventListener('resize', syncToActive, { passive: true });
-        if (typeof media.addEventListener === 'function') media.addEventListener('change', syncToActive);
-        else media.addListener(syncToActive);
-        syncToActive();
+
+        const resync = () => {
+          if (!media.matches) return;
+          measure();
+          target = activeIndex();
+          pos = target; velocity = 0;
+          render();
+        };
+        window.addEventListener('resize', resync, { passive: true });
+        window.addEventListener('orientationchange', resync, { passive: true });
+        if (typeof media.addEventListener === 'function') media.addEventListener('change', resync);
+        else media.addListener(resync);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(resync).observe(nav);
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(resync).catch(() => {});
+
+        resync();
       }
 
       function initEventListeners() {
