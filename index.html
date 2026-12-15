@@ -4,6 +4,65 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>Tâi-gí Go</title>
+  <script>
+    /* 啟動守門員（刻意使用最舊的 ES5 寫法，任何瀏覽器都能執行）
+       主程式若沒有成功啟動（瀏覽器太舊、網站資料被封鎖、腳本出錯…），顯示提示，
+       而不是讓使用者面對一個「看得到卻點了沒反應」的畫面。
+       在網址後面加上 ?debug 可以顯示技術細節，方便回報問題。 */
+    (function () {
+      var boot = window.__taigiBoot = { ready: false, errors: [] };
+      var debug = /[?&]debug(=|&|$)/.test(window.location.search);
+      window.addEventListener('error', function (e) {
+        var msg = (e && e.message) ? e.message : '未知錯誤';
+        if (e && e.lineno) msg += '（第 ' + e.lineno + ' 行）';
+        boot.errors.push(msg);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        boot.errors.push('Promise：' + (r && r.message ? r.message : String(r)));
+      });
+      function storageState() {
+        try { window.localStorage.setItem('__t', '1'); window.localStorage.removeItem('__t'); return '可用'; }
+        catch (err) { return '被封鎖或已滿（' + (err && err.name ? err.name : 'error') + '）'; }
+      }
+      function showBanner(ok) {
+        var box = document.createElement('div');
+        box.setAttribute('role', 'alert');
+        box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;max-height:60vh;overflow:auto;' +
+          'background:' + (ok ? '#f0fdf4' : '#fff7ed') + ';color:' + (ok ? '#14532d' : '#7c2d12') + ';border:1px solid ' + (ok ? '#86efac' : '#fdba74') + ';' +
+          'border-radius:14px;padding:12px 14px;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18)';
+        var title = document.createElement('strong');
+        title.textContent = ok ? '✅ 網頁功能已正常載入（偵錯模式）' : '⚠️ 網頁功能沒有成功載入';
+        box.appendChild(title);
+        if (!ok) {
+          var tip = document.createElement('div');
+          tip.textContent = '請先點下方「重新整理」。若仍無法使用，請改用 Chrome 或 Safari 直接開啟網址（避免在 LINE、Instagram 等內建瀏覽器中開啟）。';
+          tip.style.margin = '4px 0 8px';
+          box.appendChild(tip);
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = '重新整理';
+          btn.style.cssText = 'border:0;border-radius:999px;padding:8px 16px;background:#15803d;color:#fff;font-weight:700;font-size:14px';
+          btn.onclick = function () { window.location.reload(); };
+          box.appendChild(btn);
+        }
+        if (debug) {
+          var pre = document.createElement('pre');
+          pre.style.cssText = 'margin:8px 0 0;white-space:pre-wrap;word-break:break-all;font:12px/1.4 monospace';
+          pre.textContent = '瀏覽器：' + navigator.userAgent + '\n網站資料(localStorage)：' + storageState() +
+            '\n錯誤：' + (boot.errors.length ? '\n- ' + boot.errors.join('\n- ') : '無');
+          box.appendChild(pre);
+        }
+        (document.body || document.documentElement).appendChild(box);
+      }
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          if (!boot.ready) showBanner(false);
+          else if (debug) showBanner(true);
+        }, 1200);
+      });
+    })();
+  </script>
   <style>
     /* ==========================================================================
        1. 設計系統與高對比色彩變數 (純內嵌無外部依賴，暖白米紙底色 + 翠綠/靛藍)
@@ -311,6 +370,7 @@
         will-change: translate;      /* translate 由 JS 逐格更新；scale 由 CSS 過渡（兩者互不干擾） */
         transition:
           scale 460ms cubic-bezier(0.2, 0.9, 0.25, 1.22),
+          inset 460ms cubic-bezier(0.2, 0.9, 0.25, 1.22),
           opacity 200ms ease,
           background-color 260ms ease,
           box-shadow 260ms ease,
@@ -351,7 +411,7 @@
         -webkit-backdrop-filter: url(#lgRefract) saturate(1.7) brightness(1.07);
         backdrop-filter: url(#lgRefract) saturate(1.7) brightness(1.07);
       }
-      html.lg-refract .main-nav.liquid-pressed .lg-lens { opacity: 1; scale: 1.24 1.2; }
+      html.lg-refract .main-nav.liquid-pressed .lg-lens { opacity: 1; inset: -10% -12%; }   /* 寬 ×1.24、高 ×1.2，與 JS 的 LENS_GROW_X / LENS_GROW_Y 一致 */
       html.lg-refract .main-nav.liquid-pressed .lg-frost { opacity: 0; }
 
       /* 邊緣：高光 + 彩虹色散（影片中透鏡邊緣的紅黃綠藍紫光暈） */
@@ -1653,11 +1713,11 @@
       <defs>
         <filter id="lgRefract" filterUnits="userSpaceOnUse" x="0" y="0" width="92" height="64" color-interpolation-filters="sRGB">
           <feImage id="lgRefractMap" x="0" y="0" width="92" height="64" preserveAspectRatio="none" result="map" />
-          <feDisplacementMap in="SourceGraphic" in2="map" scale="52" xChannelSelector="R" yChannelSelector="G" result="dr" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="49" xChannelSelector="R" yChannelSelector="G" result="dr" />
           <feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cr" />
-          <feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G" result="dg" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="47" xChannelSelector="R" yChannelSelector="G" result="dg" />
           <feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="cg" />
-          <feDisplacementMap in="SourceGraphic" in2="map" scale="40" xChannelSelector="R" yChannelSelector="G" result="db" />
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="45" xChannelSelector="R" yChannelSelector="G" result="db" />
           <feColorMatrix in="db" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="cb" />
           <feBlend in="cr" in2="cg" mode="screen" result="rg" />
           <feBlend in="rg" in2="cb" mode="screen" />
@@ -2001,8 +2061,35 @@ function stripToneMarks(tailoStr) {
       let currentPage = 1;
       let activeFilter = 'all';
       let searchQuery = '';
-      let favorites = new Set(JSON.parse(localStorage.getItem('taigi_go_favs') || '[]'));
-      let masteredShadowing = new Set(JSON.parse(localStorage.getItem('taigi_go_shadowing') || '[]'));
+      // 安全的本機儲存：手機瀏覽器可能封鎖網站資料（Chrome 的 Cookie / 網站資料設定、LINE 與 Instagram 等內建瀏覽器、
+      // 儲存空間已滿），此時讀寫 localStorage 會直接丟出例外。這裡全部包起來，失敗就當作「沒有存檔」，其餘功能照常運作。
+      function readStoredValue(key, fallback) {
+        try {
+          const value = window.localStorage.getItem(key);
+          return value === null ? fallback : value;
+        } catch (error) {
+          return fallback;
+        }
+      }
+      function readStoredArray(key) {
+        try {
+          const parsed = JSON.parse(readStoredValue(key, '[]'));
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (error) {
+          return [];
+        }
+      }
+      function writeStoredValue(key, value) {
+        try {
+          window.localStorage.setItem(key, value);
+          return true;
+        } catch (error) {
+          return false;
+        }
+      }
+
+      let favorites = new Set(readStoredArray('taigi_go_favs'));
+      let masteredShadowing = new Set(readStoredArray('taigi_go_shadowing'));
 
       const TYPE_LABELS = {
         0: '類型 0 · 主詞目',
@@ -2248,9 +2335,9 @@ function stripToneMarks(tailoStr) {
           if (done) return;
           done = true;
           events.forEach((ev) => document.removeEventListener(ev, unlock, true));
-          const a = getSharedAudioEl();
           const tokenAtUnlock = audioPlayToken;
           try {
+            const a = getSharedAudioEl();
             a.src = SILENT_WAV;
             const p = a.play();
             if (p && p.then) p.then(() => { if (tokenAtUnlock === audioPlayToken) a.pause(); }).catch(() => {});
@@ -2351,7 +2438,7 @@ function stripToneMarks(tailoStr) {
 
           if (activeSource) {
             recordAudioSourceResult(activeSource.type, false);
-            if (resolvedAudioSourceCache.get(cacheKey)?.url === activeSource.url) {
+            if ((resolvedAudioSourceCache.get(cacheKey) || {}).url === activeSource.url) {
               resolvedAudioSourceCache.delete(cacheKey);
             }
           }
@@ -2441,7 +2528,7 @@ function stripToneMarks(tailoStr) {
       }
 
       function updateFavoritesUI() {
-        localStorage.setItem('taigi_go_favs', JSON.stringify(Array.from(favorites)));
+        writeStoredValue('taigi_go_favs', JSON.stringify(Array.from(favorites)));
         document.getElementById('favCountHeader').textContent = favorites.size;
         document.getElementById('favCountChip').textContent = favorites.size;
       }
@@ -2632,7 +2719,7 @@ function stripToneMarks(tailoStr) {
         hearts: 5,
         streak: 0,
         maxStreak: 0,
-        xp: Number(localStorage.getItem('taigi_go_xp') || '0'),
+        xp: Number(readStoredValue('taigi_go_xp', '0')) || 0,
         roundXpEarned: 0,
         questionIndex: 0,
         correctCount: 0,
@@ -2931,7 +3018,7 @@ function stripToneMarks(tailoStr) {
           const gainedXp = 10 + Math.min(duoState.streak * 2, 10);
           duoState.xp += gainedXp;
           duoState.roundXpEarned += gainedXp;
-          localStorage.setItem('taigi_go_xp', String(duoState.xp));
+          writeStoredValue('taigi_go_xp', String(duoState.xp));
 
           drawer.classList.remove('wrong-theme');
           drawer.classList.add('correct-theme', 'visible');
@@ -3155,7 +3242,7 @@ function stripToneMarks(tailoStr) {
               if (Array.isArray(parsed)) {
                 imported = parsed.map((row, idx) => ({
                   id: row.id || idx + 1,
-                  type: Number(row.type ?? 0),
+                  type: Number(row.type != null ? row.type : 0),
                   word: String(row.word || row.hanzi || row[2] || '未命名詞條'),
                   tailo: String(row.tailo || row.pinyin || row[3] || ''),
                   tailo_plain: stripToneMarks(String(row.tailo || row.pinyin || row[3] || '')),
@@ -3224,11 +3311,11 @@ function stripToneMarks(tailoStr) {
       function buildLensDisplacementMap() {
         // 以「膠囊形」透鏡為模型：中央輕微放大、靠近邊緣折射逐漸加強。
         // 紅色通道 = 水平位移、綠色通道 = 垂直位移；128 代表不位移（對應濾鏡 scale）。
-        const NOMINAL_W = 92, NOMINAL_H = 64, RES = 2;
+        const NOMINAL_W = 112, NOMINAL_H = 77, RES = 2;   // 按住狀態下透鏡的標稱大小（寬 ×1.24、高 ×1.2）
         const w = NOMINAL_W * RES, h = NOMINAL_H * RES;
         const REF_SCALE = 48;          // 編碼基準，需與濾鏡 scale（52/46/40）同量級
-        const MAGNIFY = 1.22;          // 中央放大倍率
-        const RIM_PUSH = 10;           // 邊緣額外折射量（以標稱像素計）
+        const MAGNIFY = 1.2;           // 中央放大倍率
+        const RIM_PUSH = 6;            // 邊緣額外折射量（以標稱像素計）
         const canvas = document.createElement('canvas');
         canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext('2d');
@@ -3245,7 +3332,7 @@ function stripToneMarks(tailoStr) {
             let ox = 0, oy = 0;
             if (q <= b) {
               const u = q / b;                                   // 0 = 中央，1 = 邊緣
-              const rim = Math.pow(Math.max(0, (u - 0.5) / 0.5), 2);
+              const rim = Math.pow(Math.max(0, (u - 0.62) / 0.38), 2);
               const nx = q > 1e-6 ? (x < 0 ? -qx : qx) / q : 0;  // 朝外法線
               const ny = q > 1e-6 ? (y < 0 ? -qy : qy) / q : 0;
               const mag = 1 - 1 / MAGNIFY;
@@ -3290,8 +3377,8 @@ function stripToneMarks(tailoStr) {
         const media = window.matchMedia('(max-width: 768px)');
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const nav = document.querySelector('.main-nav');
-        const tabs = Array.from(nav?.querySelectorAll('.nav-tab') || []);
-        const indicator = nav?.querySelector('.liquid-glass-indicator');
+        const tabs = Array.from(nav ? nav.querySelectorAll('.nav-tab') : []);
+        const indicator = nav ? nav.querySelector('.liquid-glass-indicator') : null;
         if (!nav || !indicator || tabs.length === 0) return;
 
         setupLensRefraction();
@@ -3319,12 +3406,14 @@ function stripToneMarks(tailoStr) {
         const lensMapNode = document.getElementById('lgRefractMap');
         const measure = () => {
           slotWidth = indicator.offsetWidth || 1;
-          // 折射濾鏡以像素為單位，大小需與透鏡一致，位移貼圖才會正好鋪滿
-          const lensH = indicator.offsetHeight || 64;
+          // 折射濾鏡以像素為單位，大小需與「按住時」的透鏡一致，位移貼圖才會正好鋪滿
+          const LENS_GROW_X = 1.24, LENS_GROW_Y = 1.2;
           if (lensFilter && lensMapNode && indicator.offsetWidth) {
+            const lensW = (indicator.offsetWidth * LENS_GROW_X).toFixed(2);
+            const lensH = ((indicator.offsetHeight || 64) * LENS_GROW_Y).toFixed(2);
             [lensFilter, lensMapNode].forEach((node) => {
               node.setAttribute('x', '0'); node.setAttribute('y', '0');
-              node.setAttribute('width', String(slotWidth)); node.setAttribute('height', String(lensH));
+              node.setAttribute('width', lensW); node.setAttribute('height', lensH);
             });
           }
         };
@@ -3411,7 +3500,7 @@ function stripToneMarks(tailoStr) {
           clearTimeout(pressTimer);
           // 稍微延遲才升起，避免只是想上下捲動頁面時透鏡閃一下
           pressTimer = setTimeout(() => { if (holdPress) setPressed(true); }, 70);
-          try { nav.setPointerCapture?.(pointerId); } catch (error) {}
+          try { if (nav.setPointerCapture) nav.setPointerCapture(pointerId); } catch (error) {}
         });
 
         nav.addEventListener('pointermove', (event) => {
@@ -3436,7 +3525,7 @@ function stripToneMarks(tailoStr) {
           if (pointerId !== event.pointerId) return;
           const wasDragging = dragging;
           const targetIndex = cancelled ? startIndex : Math.round(pos);
-          try { nav.releasePointerCapture?.(pointerId); } catch (error) {}
+          try { if (nav.releasePointerCapture) nav.releasePointerCapture(pointerId); } catch (error) {}
           pointerId = null;
           dragging = false;
           holdPress = false;
@@ -3490,7 +3579,13 @@ function stripToneMarks(tailoStr) {
           });
         });
 
-        initMobileLiquidNavigation();
+        // Liquid Glass 導覽列純屬視覺特效：即使在某些手機上初始化失敗，也不能中斷後面的搜尋、篩選等事件綁定
+        try {
+          initMobileLiquidNavigation();
+        } catch (error) {
+          console.error('[Tâi-gí Go] 導覽列特效初始化失敗，已改用基本模式', error);
+          if (window.__taigiBoot) window.__taigiBoot.errors.push('導覽列特效：' + (error && error.message ? error.message : error));
+        }
 
         // 頂部快捷按鈕
         document.getElementById('quickQuizHeaderBtn').addEventListener('click', () => {
@@ -3720,14 +3815,28 @@ function stripToneMarks(tailoStr) {
       }
 
       // 啟動應用
-      window.addEventListener('DOMContentLoaded', () => {
-        updateFavoritesUI();
-        initEventListeners();
-        renderCurrentPage();
-        renderShadowingList();
-        renderTonesGrid();
-        startNewDuoRound('core');
-      });
+      // 每個步驟各自防護：單一功能出錯只會影響它自己，不會讓整個網站失效。
+      const bootStep = (name, fn) => {
+        try {
+          fn();
+          return true;
+        } catch (error) {
+          console.error('[Tâi-gí Go] 啟動步驟失敗：' + name, error);
+          if (window.__taigiBoot) window.__taigiBoot.errors.push(name + '：' + (error && error.message ? error.message : error));
+          return false;
+        }
+      };
+      const startApp = () => {
+        bootStep('收藏清單', updateFavoritesUI);
+        const eventsOk = bootStep('事件綁定', initEventListeners);
+        const listOk = bootStep('辭典列表', renderCurrentPage);
+        bootStep('每日台語', renderShadowingList);
+        bootStep('八聲調', renderTonesGrid);
+        bootStep('台語互動', () => startNewDuoRound('core'));
+        if (window.__taigiBoot) window.__taigiBoot.ready = eventsOk && listOk;   // 通知「啟動守門員」：核心功能已就緒
+      };
+      if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', startApp);
+      else startApp();
     })();
   </script>
 </body>
